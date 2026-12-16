@@ -91,7 +91,7 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Validate TypeScript Prisma schema
+      - name: Validate and generate TypeScript Prisma client
         if: steps.schemas.outputs.has_ts == 'true'
         shell: bash
         env:
@@ -100,3 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes prisma@6.19.2 validate --schema prisma/schema.prisma
+          npm init -y >/dev/null
+          npm install --no-save prisma@6.19.2 @prisma/client@6.19.2
+          npx prisma generate --schema prisma/schema.prisma
+          node -e "const { PrismaClient } = require('@prisma/client'); console.log('TypeScript Prisma client import verification succeeded:', PrismaClient.name);"
