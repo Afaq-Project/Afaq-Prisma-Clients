@@ -1,0 +1,29 @@
+# Prisma OS engine binaries (forbidden in repo)
+*.node
+*query-engine*
+*schema-engine*
+*introspection-engine*
+*migration-engine*
+*prisma-fmt*
+libquery_engine*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Node.js / TypeScript
+node_modules/
+dist/
+.npm/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+*.swp
+.env
+.env.*

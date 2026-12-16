@@ -1,0 +1,102 @@
+name: Validate Prisma Clients
+
+on:
+  push:
+    branches:
+      - main
+      - dist/py
+      - dist/ts
+  pull_request:
+    branches:
+      - main
+      - dist/py
+      - dist/ts
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no forbidden OS binaries or oversized files are tracked
+        shell: bash
+        run: |
+          set -euo pipefail
+          FORBIDDEN=$(git ls-files | grep -E '(\.node$|query-engine|schema-engine)' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "ERROR: Forbidden Prisma engine binaries tracked in git:"
+            echo "$FORBIDDEN"
+            exit 1
+          fi
+
+          OVERSIZED=0
+          while IFS= read -r -d '' file; do
+            if [ -f "$file" ]; then
+              size=$(stat -c%s "$file")
+              if [ "$size" -gt 5242880 ]; then
+                echo "ERROR: Tracked file exceeds 5MB ($size bytes): $file"
+                OVERSIZED=1
+              fi
+            fi
+          done < <(git ls-files -z)
+
+          if [ "$OVERSIZED" -ne 0 ]; then
+            exit 1
+          fi
+          echo "Tracked file checks passed."
+
+      - name: Check which schemas exist
+        id: schemas
+        shell: bash
+        run: |
+          if [ -f "prisma/schema.python.prisma" ]; then
+            echo "has_py=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_py=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f "prisma/schema.prisma" ]; then
+            echo "has_ts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_ts=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Python 3.12
+        if: steps.schemas.outputs.has_py == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate and verify Python Prisma client
+        if: steps.schemas.outputs.has_py == 'true'
+        shell: bash
+        env:
+          DATABASE_URL: "postgresql://user:pass@localhost:5432/afaq"
+          DIRECT_URL: "postgresql://user:pass@localhost:5432/afaq"
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install "prisma==0.15.0"
+          prisma generate --schema prisma/schema.python.prisma
+          python -c "from prisma import Prisma; from prisma.models import ApiKey, Source, SourceConfig, ScrapingTemplate, ScrapeOperation, RawListing, RawGrantDetail; print('Python Prisma client import verification succeeded:', Prisma.__name__)"
+
+      - name: Set up Node.js 20
+        if: steps.schemas.outputs.has_ts == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate TypeScript Prisma schema
+        if: steps.schemas.outputs.has_ts == 'true'
+        shell: bash
+        env:
+          DATABASE_URL: "postgresql://user:pass@localhost:5432/afaq"
+          DIRECT_URL: "postgresql://user:pass@localhost:5432/afaq"
+        run: |
+          set -euo pipefail
+          npx --yes prisma@6.19.2 validate --schema prisma/schema.prisma
