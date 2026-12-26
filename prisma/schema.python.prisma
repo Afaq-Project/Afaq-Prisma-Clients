@@ -123,9 +123,9 @@ model UserProfiles {
   lastName             String?                  @map("last_name") @db.VarChar(255)
   maritalStatusId      String?                  @map("marital_status_id") @db.Uuid
   nationalityId        String?                  @map("nationality_id") @db.Uuid
-  experiences          String[]                 @default([]) @map("experiences")
   documents            Documents[]
   educations           UserEducations[]
+  experiences          UserExperiences[]
   languages            UserLanguages[]
   countryOfResidence   Countries?               @relation("ProfileResidence", fields: [countryOfResidenceId], references: [id])
   currentCity          Cities?                  @relation(fields: [currentCityId], references: [id])
@@ -415,6 +415,32 @@ model UserEducations {
   @@map("user_educations")
 }
 
+model UserExperiences {
+  id                    String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String         @map("user_id") @db.Uuid
+  title                 String         @db.VarChar(150)
+  organization          String         @db.VarChar(200)
+  experienceType        ExperienceType @default(WORK) @map("experience_type")
+  location              String?        @db.VarChar(150)
+  startDate             DateTime       @map("start_date") @db.Date
+  endDate               DateTime?      @map("end_date") @db.Date
+  isCurrent             Boolean        @default(false) @map("is_current")
+  description           String?        @db.Text
+  organizationUrl       String?        @map("organization_url") @db.VarChar(2048)
+  certificateUrl        String?        @map("certificate_url") @db.VarChar(2048)
+  certificateDocumentId String?                       @map("certificate_document_id") @db.Uuid
+  createdAt             DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user                UserProfiles @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  certificateDocument Documents?   @relation(fields: [certificateDocumentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, updatedAt])
+  @@index([userId, startDate])
+  @@index([certificateDocumentId])
+  @@map("user_experiences")
+}
+
 model UserLanguages {
   userId             String            @map("user_id") @db.Uuid
   languageId         String            @map("language_id") @db.Uuid
@@ -456,6 +482,7 @@ model Documents {
   documentType   DocumentTypes @relation(fields: [documentTypeId], references: [id])
   user           UserProfiles  @relation(fields: [userId], references: [userId], onDelete: Cascade)
   draftPages     DraftPages[]
+  experienceCertificates UserExperiences[]
 
   @@index([userId])
   @@index([documentTypeId])
@@ -544,6 +571,15 @@ enum GpaScale {
   OUT_OF_100
   OUT_OF_5
   OUT_OF_4
+}
+
+enum ExperienceType {
+  WORK
+  INTERNSHIP
+  VOLUNTEER
+  RESEARCH
+  LEADERSHIP
+  OTHER
 }
 
 // ============================================================================
@@ -1034,6 +1070,23 @@ enum OpportunityPublicationStatus {
   @@map("opportunity_publication_status")
 }
 
+enum CountryScopeType {
+  NATIONALITY_ONLY
+  RESIDENCE_ONLY
+  EITHER
+
+  @@map("country_scope_type")
+}
+
+enum FundingType {
+  FULL
+  PARTIAL
+  TUITION_ONLY
+  SELF_FUNDED
+
+  @@map("funding_type")
+}
+
 model OpportunityCleaningState {
   id                        String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   rawGrantDetailId          String                   @unique @map("raw_grant_detail_id") @db.Uuid
@@ -1079,9 +1132,23 @@ model Opportunity {
   fundingAmount         Decimal?                     @map("funding_amount") @db.Decimal(18, 2)
   fundingCurrencyCode   String?                      @map("funding_currency_code") @db.Char(3)
   fundingDescription    String?                      @map("funding_description") @db.Text
-  deadline              DateTime?                    @db.Timestamptz(6)
-  isRemote              Boolean?                     @map("is_remote")
-  cleaningStatus        OpportunityCleaningStatus    @map("cleaning_status")
+  deadline                DateTime?                     @db.Timestamptz(6)
+  isRemote                Boolean?                      @map("is_remote")
+  minGpaRaw               Decimal?                      @map("min_gpa_raw") @db.Decimal(5, 2)
+  minGpaScale             GpaScale?                     @map("min_gpa_scale")
+  minGpaNormalized        Decimal?                      @map("min_gpa_normalized") @db.Decimal(5, 2)
+  gpaIsStrict             Boolean                       @default(true) @map("gpa_is_strict")
+  minAge                  Int?                          @map("min_age") @db.SmallInt
+  maxAge                  Int?                          @map("max_age") @db.SmallInt
+  allowedGender           Gender?                       @map("allowed_gender")
+  countryScopeType        CountryScopeType              @default(EITHER) @map("country_scope_type")
+  requiresCompletedDegree Boolean?                      @map("requires_completed_degree")
+  minExperienceMonths     Int?                          @map("min_experience_months") @db.SmallInt
+  requiredLanguages       Json?                         @map("required_languages") @db.JsonB
+  requiredTests           Json?                         @map("required_tests") @db.JsonB
+  fundingType             FundingType?                  @map("funding_type")
+  benefits                String[]                      @default([])
+  cleaningStatus          OpportunityCleaningStatus     @map("cleaning_status")
   publicationStatus     OpportunityPublicationStatus @default(DRAFT) @map("publication_status")
   isHumanReviewed       Boolean                      @default(false) @map("is_human_reviewed")
   reviewedBy            String?                      @map("reviewed_by") @db.Uuid
@@ -1110,6 +1177,11 @@ model Opportunity {
   @@index([publicationStatus, deadline], map: "idx_opp_pub_deadline")
   @@index([opportunityGroupId], map: "idx_opp_group_id")
   @@index([contentHash], map: "idx_opp_content_hash")
+  @@index([publicationStatus, createdAt(sort: Desc)], map: "idx_opp_pub_created_at")
+  @@index([isRemote], map: "idx_opp_is_remote")
+  @@index([opportunityTypeId], map: "idx_opp_type_id")
+  @@index([fundingType], map: "idx_opp_funding_type")
+  @@index([minGpaNormalized], map: "idx_opp_min_gpa_normalized")
   @@map("opportunities")
 }
 
@@ -1153,6 +1225,7 @@ model OpportunityCountry {
   country     Countries   @relation(fields: [countryId], references: [id], onDelete: Restrict)
 
   @@id([opportunityId, countryId])
+  @@index([countryId], map: "idx_opp_countries_country_id")
   @@map("opportunity_countries")
 }
 
@@ -1164,6 +1237,7 @@ model OpportunityCity {
   city        Cities      @relation(fields: [cityId], references: [id], onDelete: Restrict)
 
   @@id([opportunityId, cityId])
+  @@index([cityId], map: "idx_opp_cities_city_id")
   @@map("opportunity_cities")
 }
 
@@ -1175,6 +1249,7 @@ model OpportunityEducationLevel {
   educationLevel EducationLevel @relation(fields: [educationLevelId], references: [id], onDelete: Restrict)
 
   @@id([opportunityId, educationLevelId])
+  @@index([educationLevelId], map: "idx_opp_edu_levels_level_id")
   @@map("opportunity_education_levels")
 }
 
@@ -1186,6 +1261,7 @@ model OpportunityMajor {
   major       Majors      @relation(fields: [majorId], references: [id], onDelete: Restrict)
 
   @@id([opportunityId, majorId])
+  @@index([majorId], map: "idx_opp_majors_major_id")
   @@map("opportunity_majors")
 }
 
@@ -1197,6 +1273,7 @@ model OpportunitySpecialStatus {
   specialStatus SpecialStatuses @relation(fields: [specialStatusId], references: [id], onDelete: Restrict)
 
   @@id([opportunityId, specialStatusId])
+  @@index([specialStatusId], map: "idx_opp_special_statuses_status_id")
   @@map("opportunity_special_statuses")
 }
 
@@ -1209,8 +1286,13 @@ model MatchScore {
   userId             String   @map("user_id") @db.Uuid
   opportunityId      String   @map("opportunity_id") @db.Uuid
   scorePct           Int      @map("score_pct")
-  scoreBreakdown     Json     @default("{}") @map("score_breakdown")
-  calculationVersion Int      @default(1) @map("calculation_version")
+  stage1Score            Float?   @map("stage1_score") @db.Real
+  stage2Score            Float?   @map("stage2_score") @db.Real
+  scoreBreakdown         Json     @default("{}") @map("score_breakdown")
+  userMatchingVersion    Int?     @map("user_matching_version")
+  opportunityContentHash String?  @map("opportunity_content_hash") @db.VarChar(64)
+  calculationVersion     Int      @default(1) @map("calculation_version")
+  modelVersion           String?  @map("model_version") @db.VarChar(64)
   calculatedAt       DateTime @default(now()) @map("calculated_at") @db.Timestamptz(6)
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
